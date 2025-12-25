@@ -5,6 +5,7 @@ export default function ReportForm({ template, value, onChange }) {
         const parts = path.split(".");
         const copy = structuredClone(value);
         let cur = copy;
+
         for (let i = 0; i < parts.length - 1; i++) {
             const key = parts[i];
             if (typeof cur[key] !== "object" || cur[key] === null) cur[key] = {};
@@ -15,14 +16,21 @@ export default function ReportForm({ template, value, onChange }) {
     }
 
     return (
-        <form className="grid gap-5">
+        <form className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {template.fields.map((f) => (
-                <FieldRenderer
+                <div
                     key={f.path}
-                    field={f}
-                    value={getValue(value, f.path)}
-                    onChange={(v) => setField(f.path, v)}
-                />
+                    className={[
+                        f.span === "full" ? "md:col-span-2" : "",
+                        f.span === "half" ? "md:col-span-1" : ""
+                    ].join(" ")}
+                >
+                    <FieldRenderer
+                        field={f}
+                        value={getValue(value, f.path)}
+                        onChange={(v) => setField(f.path, v)}
+                    />
+                </div>
             ))}
         </form>
     );

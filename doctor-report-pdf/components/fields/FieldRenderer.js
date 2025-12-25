@@ -1,32 +1,46 @@
 export default function FieldRenderer({ field, value, onChange }) {
-    const commonLabel = (
-        <div className="text-sm font-semibold text-slate-900">
-            {field.label}
-            {field.required ? <span className="text-rose-600"> (required)</span> : null}
-        </div>
-    );
+    const id = field.path.replace(/\./g, "_");
+    const labelText = field.required ? `${field.label} (required)` : field.label;
 
-    if (field.type === "textarea") {
-        return (
-            <label className="grid gap-2">
-                {commonLabel}
+    const base =
+        "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 " +
+        "placeholder:text-slate-400 outline-none transition " +
+        "focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10";
+
+    function toIsoDate(val) {
+        const s = String(val ?? "").trim();
+        if (!s) return "";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; // already ISO
+        const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); // DD/MM/YYYY
+        if (!m) return "";
+        const dd = String(m[1]).padStart(2, "0");
+        const mm = String(m[2]).padStart(2, "0");
+        const yyyy = m[3];
+        return `${yyyy}-${mm}-${dd}`;
+    }
+
+    const isDate = field.inputType === "date";
+
+    const inputValue = isDate ? toIsoDate(value) : value;
+
+    return (
+        <div className="grid gap-2">
+            <label htmlFor={id} className="text-sm font-semibold text-slate-900">
+                {labelText}
+            </label>
+
+            {field.type === "textarea" ? (
                 <textarea
-                    className="min-h-[90px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900"
+                    id={id}
+                    className={base + " min-h-[110px] resize-y"}
                     placeholder={field.placeholder || ""}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                 />
-                {field.help ? <div className="text-xs text-slate-500">{field.help}</div> : null}
-            </label>
-        );
-    }
-
-    if (field.type === "select") {
-        return (
-            <label className="grid gap-2">
-                {commonLabel}
+            ) : field.type === "select" ? (
                 <select
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900"
+                    id={id}
+                    className={base}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
                 >
@@ -36,23 +50,19 @@ export default function FieldRenderer({ field, value, onChange }) {
                         </option>
                     ))}
                 </select>
-                {field.help ? <div className="text-xs text-slate-500">{field.help}</div> : null}
-            </label>
-        );
-    }
+            ) : (
+                <input
+                    id={id}
+                    className={base}
+                    placeholder={field.placeholder || ""}
+                    value={inputValue}
+                    onChange={(e) => onChange(e.target.value)}
+                    inputMode={field.inputMode || "text"}
+                    type={field.inputType || "text"}
+                />
+            )}
 
-    return (
-        <label className="grid gap-2">
-            {commonLabel}
-            <input
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900"
-                placeholder={field.placeholder || ""}
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                inputMode={field.inputMode || "text"}
-                type={field.inputType || "text"}
-            />
-            {field.help ? <div className="text-xs text-slate-500">{field.help}</div> : null}
-        </label>
+            {field.help ? <div className="text-xs text-slate-600">{field.help}</div> : null}
+        </div>
     );
 }

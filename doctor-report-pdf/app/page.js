@@ -30,11 +30,8 @@ export default function Page() {
     const storedKey = `drp:formData:${nextTemplate.id}`;
     try {
       const raw = localStorage.getItem(storedKey);
-      if (raw) {
-        setFormData(JSON.parse(raw));
-      } else {
-        setFormData(nextTemplate.getDefaultData());
-      }
+      if (raw) setFormData(JSON.parse(raw));
+      else setFormData(nextTemplate.getDefaultData());
     } catch {
       setFormData(nextTemplate.getDefaultData());
     }
@@ -71,30 +68,30 @@ export default function Page() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl p-4 sm:p-8">
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+    <main className="mx-auto max-w-6xl p-4 sm:p-8">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="text-2xl font-semibold">Doctor Report PDF</div>
-          <div className="text-sm text-slate-600">
-            Pick a format. Fill the form. Download a PDF and a JSON file.
-          </div>
+          <div className="text-2xl font-semibold text-slate-900">Doctor Report PDF</div>
+          <div className="text-sm text-slate-600">Pick a format. Fill the form. Download a PDF and a JSON file.</div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleReset}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 hover:bg-slate-50"
             type="button"
           >
             Reset form
           </button>
+
           <button
             onClick={handleDownloadJson}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 hover:bg-slate-50"
             type="button"
           >
             Download JSON
           </button>
+
           <button
             onClick={handleDownloadPdf}
             disabled={busy}
@@ -107,54 +104,38 @@ export default function Page() {
       </header>
 
       <section className="mt-6 grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="text-sm font-semibold">Report type</div>
+        <aside className="lg:col-span-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-sm font-semibold text-slate-900">Report type</div>
             <div className="mt-3">
-              <TemplateSelector
-                templates={templateOptions}
-                value={selectedTemplate.id}
-                onChange={handleTemplateChange}
-              />
+              <TemplateSelector templates={templateOptions} value={selectedTemplate.id} onChange={handleTemplateChange} />
             </div>
 
-            <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
-              <div className="font-semibold">Saved on this device</div>
-              <div className="mt-1">
-                Your inputs persist in local storage. One saved draft per report type.
-              </div>
-              {lastFileName ? (
-                <div className="mt-2 text-xs text-slate-500">Last download: {lastFileName}</div>
-              ) : null}
+            <div className="mt-4 rounded-xl bg-slate-50 p-3">
+              <div className="text-sm font-semibold text-slate-900">Saved on this device</div>
+              <div className="mt-1 text-sm text-slate-600">Your inputs persist in local storage. One saved draft per report type.</div>
+              {lastFileName ? <div className="mt-2 text-xs text-slate-500">Last download: {lastFileName}</div> : null}
             </div>
           </div>
 
-          <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="text-sm font-semibold">Print-ready output</div>
-            <div className="mt-2 text-sm text-slate-600">
-              The PDF uses a clean lab-report layout with consistent spacing and sections.
-            </div>
+          <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-sm font-semibold text-slate-900">Print-ready output</div>
+            <div className="mt-2 text-sm text-slate-600">The PDF uses a clean lab-report layout with consistent spacing and sections.</div>
           </div>
-        </div>
+        </aside>
 
-        <div className="lg:col-span-8">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-lg font-semibold">{selectedTemplate.name}</div>
-                <div className="text-sm text-slate-600">{selectedTemplate.description}</div>
-              </div>
+        <section className="lg:col-span-8">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+            <div className="flex flex-col gap-1">
+              <div className="text-lg font-semibold text-slate-900">{selectedTemplate.name}</div>
+              <div className="text-sm text-slate-600">{selectedTemplate.description}</div>
             </div>
 
             <div className="mt-6">
-              <ReportForm
-                template={selectedTemplate}
-                value={formData}
-                onChange={setFormData}
-              />
+              <ReportForm template={selectedTemplate} value={formData} onChange={setFormData} />
             </div>
           </div>
-        </div>
+        </section>
       </section>
     </main>
   );

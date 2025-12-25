@@ -1,276 +1,415 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { safeText } from "../utils";
+import { safeText, formatDateDMYFromAny } from "../utils";
+import { drawPcrAmplificationChart } from "./chart";
+
+function wrapLines(text, maxChars) {
+    const s = safeText(text).replace(/\r/g, "");
+    const words = s.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = "";
+    for (const w of words) {
+        const next = cur ? `${cur} ${w}` : w;
+        if (next.length > maxChars) {
+            if (cur) lines.push(cur);
+            cur = w;
+        } else {
+            cur = next;
+        }
+    }
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [""];
+}
 
 export async function buildPdfBytes(template, data) {
     const pdfDoc = await PDFDocument.create();
-    const page = pdfDoc.addPage([595.28, 841.89]); // A4 in points
-    const { width, height } = page.getSize();
-
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
+    const theme = {
+        ink: rgb(0.08, 0.1, 0.14),
+        muted: rgb(0.38, 0.45, 0.55),
+        border: rgb(0.86, 0.88, 0.92),
+        soft: rgb(0.97, 0.97, 0.99),
+        header: rgb(0.06, 0.09, 0.15)
+    };
+
+    const pageSize = [595.28, 841.89]; // A4
+    let page = pdfDoc.addPage(pageSize);
+    let { width, height } = page.getSize();
+
     const margin = 40;
-    let y = height - margin;
+    const footerH = 86;
 
-    const drawText = (text, x, yPos, opts = {}) => {
-        page.drawText(safeText(text), {
-            x,
-            y: yPos,
-            size: opts.size ?? 10,
-            font: opts.bold ? fontBold : font,
-            color: opts.color ?? rgb(0.1, 0.1, 0.1),
-            maxWidth: opts.maxWidth
+    function header(title, subtitle) {
+        page.drawRectangle({ x: 0, y: height - 72, width, height: 72, color: theme.header });
+
+        page.drawText(safeText(title), {
+            x: margin,
+            y: height - 44,
+            size: 16,
+            font: fontBold,
+            color: rgb(1, 1, 1)
         });
-    };
 
-    const drawRule = (yPos) => {
-        page.drawLine({
-            start: { x: margin, y: yPos },
-            end: { x: width - margin, y: yPos },
-            thickness: 1,
-            color: rgb(0.85, 0.87, 0.9)
-        });
-    };
-
-    const wrapLines = (text, maxChars) => {
-        const s = safeText(text).replace(/\r/g, "");
-        const words = s.split(/\s+/).filter(Boolean);
-        const lines = [];
-        let cur = "";
-        for (const w of words) {
-            const next = cur ? `${cur} ${w}` : w;
-            if (next.length > maxChars) {
-                if (cur) lines.push(cur);
-                cur = w;
-            } else {
-                cur = next;
-            }
-        }
-        if (cur) lines.push(cur);
-        return lines.length ? lines : [""];
-    };
-
-    const drawKeyValueRow = (label, value, leftX, rightX, yPos) => {
-        drawText(label, leftX, yPos, { bold: true });
-        drawText(value, rightX, yPos);
-    };
-
-    const title = template.name;
-    drawText(title, margin, y, { bold: true, size: 16 });
-    y -= 18;
-    drawText(template.shortLabel || "", margin, y, { size: 10, color: rgb(0.35, 0.4, 0.45) });
-    y -= 10;
-
-    drawRule(y);
-    y -= 18;
-
-    const patient = data.patient || {};
-    const meta = data.meta || {};
-    const test = data.test || {};
-    const results = data.results || {};
-    const notes = data.notes || {};
-    const sig = data.signatures || {};
-
-    // Header block
-    const col1X = margin;
-    const col2X = margin + 260;
-    const rowGap = 14;
-
-    if (template.id === "blood_culture_aerobic" || template.id === "urine_culture") {
-        drawKeyValueRow("Patient ID:", patient.patientId, col1X, col1X + 90, y);
-        drawKeyValueRow("Name:", patient.name, col2X, col2X + 70, y);
-        y -= rowGap;
-
-        drawKeyValueRow("Collection date:", meta.collectionDate, col1X, col1X + 120, y);
-        drawKeyValueRow("Reporting date:", meta.reportingDate, col2X, col2X + 120, y);
-        y -= rowGap;
-
-        drawKeyValueRow("Age/Gender:", `${safeText(patient.age)}/${safeText(patient.gender)}`, col1X, col1X + 110, y);
-        drawKeyValueRow("Referring doctor:", meta.referringDoctor, col2X, col2X + 125, y);
-        y -= rowGap + 6;
-
-        drawRule(y);
-        y -= 16;
-
-        drawText(test.department || "Department", margin, y, { bold: true, size: 12 });
-        y -= 18;
-
-        // Table header
-        drawText("Test Description", margin, y, { bold: true });
-        drawText("Result", width - margin - 160, y, { bold: true });
-        y -= 12;
-        drawRule(y);
-        y -= 16;
-
-        if (template.id === "blood_culture_aerobic") {
-            drawText("Blood Culture, Aerobic", margin, y, { bold: true });
-            drawText(safeText(test.system || ""), width - margin - 160, y, { size: 10, color: rgb(0.35, 0.4, 0.45) });
-            y -= 18;
-
-            drawText("1st Interim Report", margin, y, { bold: true });
-            drawText(results.interim24h, width - margin - 270, y, { maxWidth: 260 });
-            y -= 16;
-
-            drawText("2nd Interim Report", margin, y, { bold: true });
-            drawText(results.interim48h, width - margin - 270, y, { maxWidth: 260 });
-            y -= 22;
-
-            drawText("Test Principle:", margin, y, { bold: true });
-            y -= 14;
-            for (const line of wrapLines(notes.method, 95)) {
-                drawText(line, margin, y, { size: 10 });
-                y -= 12;
-            }
-            y -= 6;
-
-            for (const line of wrapLines(notes.collection, 95)) {
-                drawText(line, margin, y, { size: 10, color: rgb(0.2, 0.2, 0.2) });
-                y -= 12;
-            }
-            y -= 4;
-
-            drawText(notes.footer, margin, y, { size: 10, color: rgb(0.35, 0.4, 0.45) });
-            y -= 28;
-        }
-
-        if (template.id === "urine_culture") {
-            drawText("Urine Culture", margin, y, { bold: true });
-            drawText(safeText(test.method || "Conventional Culture"), width - margin - 160, y, { size: 10, color: rgb(0.35, 0.4, 0.45) });
-            y -= 18;
-
-            drawText("Period of Incubation", margin, y, { bold: true });
-            drawText(test.incubation, width - margin - 270, y, { maxWidth: 260 });
-            y -= 16;
-
-            drawText("Final Report", margin, y, { bold: true });
-            drawText(results.final, width - margin - 270, y, { maxWidth: 260 });
-            y -= 22;
-
-            drawText("Comments:", margin, y, { bold: true });
-            y -= 14;
-            for (const line of wrapLines(notes.comments, 95)) {
-                drawText(line, margin, y, { size: 10 });
-                y -= 12;
-            }
-            y -= 14;
-        }
-    } else {
-        // PCR style header
-        drawText(test.title || template.name, margin, y, { bold: true, size: 12 });
-        y -= 16;
-
-        const leftLabelX = margin;
-        const leftValX = margin + 120;
-        const rightLabelX = margin + 300;
-        const rightValX = margin + 410;
-
-        drawText("Name:", leftLabelX, y, { bold: true });
-        drawText(patient.name, leftValX, y);
-        drawText("ID:", rightLabelX, y, { bold: true });
-        drawText(patient.patientId, rightValX, y);
-        y -= rowGap;
-
-        drawText("Age:", leftLabelX, y, { bold: true });
-        drawText(patient.age, leftValX, y);
-        drawText("Gender:", rightLabelX, y, { bold: true });
-        drawText(patient.gender, rightValX, y);
-        y -= rowGap + 6;
-
-        drawRule(y);
-        y -= 18;
-
-        // Result table header
-        drawText("Test", margin, y, { bold: true });
-        drawText("Specimen", margin + 200, y, { bold: true });
-        drawText("Control Ct", margin + 320, y, { bold: true });
-        drawText("Sample Ct", margin + 410, y, { bold: true });
-        drawText("Result", margin + 490, y, { bold: true });
-        y -= 12;
-        drawRule(y);
-        y -= 16;
-
-        if (template.id === "hcv_rna_vl") {
-            drawText("Hepatitis C RNA Viral load (Quantitative)", margin, y, { size: 9 });
-            drawText(test.specimen, margin + 200, y, { size: 9 });
-            drawText(results.controlCt, margin + 320, y, { size: 9 });
-            drawText(results.sampleCt, margin + 410, y, { size: 9 });
-            drawText(results.result, margin + 490, y, { size: 9, bold: true });
-            y -= 22;
-
-            drawText("Interpretation:", margin, y, { bold: true });
-            y -= 14;
-            drawText("Not Detected: HCV RNA not detected or below assay detection level.", margin, y, { size: 10 });
-            y -= 12;
-            drawText("Detected: HCV RNA detected at indicated level in IU/mL.", margin, y, { size: 10 });
-            y -= 12;
-            drawText("Linear range:", margin, y, { bold: true });
-            drawText(notes.linearRange, margin + 90, y, { size: 10 });
-            y -= 20;
-
-            drawText("Test Principle:", margin, y, { bold: true });
-            y -= 14;
-            for (const line of wrapLines(notes.method, 95)) {
-                drawText(line, margin, y, { size: 10 });
-                y -= 12;
-            }
-            y -= 6;
-
-            for (const line of wrapLines(notes.note, 95)) {
-                drawText(line, margin, y, { size: 10, color: rgb(0.35, 0.4, 0.45) });
-                y -= 12;
-            }
-            y -= 12;
-        }
-
-        if (template.id === "mtb_plus") {
-            drawText("MTB Plus Complex", margin, y, { size: 9 });
-            drawText(test.specimen, margin + 200, y, { size: 9 });
-            drawText(results.controlCt, margin + 320, y, { size: 9 });
-            drawText(results.sampleCt, margin + 410, y, { size: 9 });
-            drawText(results.result, margin + 490, y, { size: 9, bold: true });
-            y -= 22;
-
-            drawText("Ct value ranges:", margin, y, { bold: true });
-            y -= 14;
-            drawText("HIGH < 20", margin, y, { size: 10 });
-            y -= 12;
-            drawText("MEDIUM 20 to 25", margin, y, { size: 10 });
-            y -= 12;
-            drawText("LOW 25 to 30", margin, y, { size: 10 });
-            y -= 12;
-            drawText("VERY LOW > 30", margin, y, { size: 10 });
-            y -= 16;
-
-            drawText("Limit of detection:", margin, y, { bold: true });
-            drawText(notes.lod, margin + 120, y, { size: 10 });
-            y -= 18;
-
-            drawText("Test Principle:", margin, y, { bold: true });
-            y -= 14;
-            for (const line of wrapLines(notes.method, 95)) {
-                drawText(line, margin, y, { size: 10 });
-                y -= 12;
-            }
-            y -= 12;
+        if (subtitle) {
+            page.drawText(safeText(subtitle), {
+                x: margin,
+                y: height - 60,
+                size: 10,
+                font,
+                color: rgb(0.85, 0.9, 0.98)
+            });
         }
     }
 
-    // Signatures
-    const footerY = 70;
-    drawRule(footerY + 40);
+    function footer(sig) {
+        const y = 18;
 
-    drawText(safeText(sig.techName || ""), margin, footerY + 20, { bold: true, size: 10 });
-    drawText("Sr. Lab Technologist", margin, footerY + 6, { size: 9, color: rgb(0.35, 0.4, 0.45) });
+        page.drawLine({
+            start: { x: margin, y: y + footerH - 26 },
+            end: { x: width - margin, y: y + footerH - 26 },
+            thickness: 1,
+            color: theme.border
+        });
 
-    drawText(safeText(sig.consultantName || ""), width - margin - 220, footerY + 20, { bold: true, size: 10 });
-    drawText("Consultant Microbiologist", width - margin - 220, footerY + 6, { size: 9, color: rgb(0.35, 0.4, 0.45) });
+        const leftX = margin;
+        const rightX = width - margin - 220;
 
-    drawText(
-        "Antibiotics should be used judiciously and only when prescribed by a registered medical practitioner.",
-        margin,
-        40,
-        { size: 8, color: rgb(0.35, 0.4, 0.45), maxWidth: width - margin * 2 }
-    );
+        page.drawText(safeText(sig?.techName || ""), { x: leftX, y: y + 44, size: 10, font: fontBold, color: theme.ink });
+        page.drawText("Sr. Lab Technologist", { x: leftX, y: y + 30, size: 9, font, color: theme.muted });
 
+        page.drawText(safeText(sig?.consultantName || ""), { x: rightX, y: y + 44, size: 10, font: fontBold, color: theme.ink });
+        page.drawText("Consultant Microbiologist", { x: rightX, y: y + 30, size: 9, font, color: theme.muted });
+
+        page.drawText(
+            "Antibiotics should be used judiciously and only when prescribed by a registered medical practitioner.",
+            { x: margin, y: y + 8, size: 8, font, color: theme.muted, maxWidth: width - margin * 2 }
+        );
+    }
+
+    function box(x, y, w, h) {
+        page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1), borderColor: theme.border, borderWidth: 1 });
+    }
+
+    function softBox(x, y, w, h) {
+        page.drawRectangle({ x, y, width: w, height: h, color: theme.soft, borderColor: theme.border, borderWidth: 1 });
+    }
+
+    function text(t, x, y, opt = {}) {
+        page.drawText(safeText(t), {
+            x,
+            y,
+            size: opt.size ?? 10,
+            font: opt.bold ? fontBold : font,
+            color: opt.color ?? theme.ink,
+            maxWidth: opt.maxWidth
+        });
+    }
+
+    function textRight(t, xRight, y, opt = {}) {
+        const s = safeText(t);
+        const size = opt.size ?? 10;
+        const f = opt.bold ? fontBold : font;
+        const w = f.widthOfTextAtSize(s, size);
+        page.drawText(s, {
+            x: xRight - w,
+            y,
+            size,
+            font: f,
+            color: opt.color ?? theme.ink
+        });
+    }
+
+    function drawWrappedValue(x, y, value, maxChars, maxLines, size) {
+        const lines = wrapLines(value, maxChars);
+        const use = lines.slice(0, maxLines);
+
+        if (lines.length > maxLines) {
+            const lastIdx = use.length - 1;
+            let last = use[lastIdx];
+            if (last.length >= maxChars) last = last.slice(0, Math.max(1, maxChars - 1));
+            use[lastIdx] = `${last}…`;
+        }
+
+        const lineH = (size ?? 10) + 3;
+        for (let i = 0; i < use.length; i++) {
+            text(use[i], x, y - i * lineH, { size: size ?? 10 });
+        }
+    }
+
+    function ensureSpace(yPos, need) {
+        if (yPos - need >= margin + footerH) return yPos;
+
+        footer(data?.signatures);
+
+        page = pdfDoc.addPage(pageSize);
+        ({ width, height } = page.getSize());
+        header(template.name, template.shortLabel || "");
+        return height - 92;
+    }
+
+    function kvRow(x, yPos, label, value, w) {
+        text(label, x, yPos, { bold: true, size: 9, color: theme.muted });
+        text(value, x, yPos - 12, { size: 11, maxWidth: w });
+        return yPos - 30;
+    }
+
+    header(template.name, template.shortLabel || "");
+
+    let y = height - 92;
+
+    const patient = data?.patient || {};
+    const meta = data?.meta || {};
+    const test = data?.test || {};
+    const results = data?.results || {};
+    const notes = data?.notes || {};
+    const sig = data?.signatures || {};
+
+    const collectionDMY = formatDateDMYFromAny(meta.collectionDate);
+    const reportingDMY = formatDateDMYFromAny(meta.reportingDate);
+
+    // CULTURE REPORTS
+    if (template.id === "blood_culture_aerobic" || template.id === "urine_culture") {
+        y = ensureSpace(y, 140);
+        softBox(margin, y - 110, width - margin * 2, 110);
+
+        const colW = (width - margin * 2 - 20) / 2;
+
+        let y1 = y - 18;
+        y1 = kvRow(margin + 14, y1, "Patient ID", patient.patientId, colW);
+        y1 = kvRow(margin + 14, y1, "Name", patient.name, colW);
+
+        let y2 = y - 18;
+        y2 = kvRow(margin + 14 + colW + 20, y2, "Collection date", collectionDMY, colW);
+        y2 = kvRow(margin + 14 + colW + 20, y2, "Reporting date", reportingDMY, colW);
+
+        const y3 = y - 94;
+        text("Age / Gender", margin + 14, y3, { bold: true, size: 9, color: theme.muted });
+        text(`${safeText(patient.age)}/${safeText(patient.gender)}`, margin + 14, y3 - 12, { size: 11 });
+
+        text("Referring doctor", margin + 14 + colW + 20, y3, { bold: true, size: 9, color: theme.muted });
+        text(meta.referringDoctor, margin + 14 + colW + 20, y3 - 12, { size: 11, maxWidth: colW });
+
+        y -= 136;
+
+        y = ensureSpace(y, 60);
+        text(test.department || "Department", margin, y, { bold: true, size: 12 });
+        y -= 18;
+
+        y = ensureSpace(y, 130);
+        box(margin, y - 96, width - margin * 2, 96);
+
+        page.drawRectangle({ x: margin, y: y - 28, width: width - margin * 2, height: 28, color: theme.soft });
+
+        const tableX = margin;
+        const tableW = width - margin * 2;
+
+        const testColX = tableX + 12;
+        const testColW = 240;
+
+        const resColX = testColX + testColW + 20;
+        const resLabelX = resColX;
+        const resValueX = resColX + 110;
+        const resValueW = tableX + tableW - 12 - resValueX;
+
+        text("Test", testColX, y - 19, { bold: true, size: 10, color: theme.muted });
+        text("Result", resColX, y - 19, { bold: true, size: 10, color: theme.muted });
+
+        if (template.id === "blood_culture_aerobic") {
+            text("Blood Culture, Aerobic", testColX, y - 48, { bold: true, size: 11, maxWidth: testColW });
+            text(test.system || "", testColX, y - 64, { size: 9, color: theme.muted, maxWidth: testColW });
+
+            text("1st Interim Rep", resLabelX, y - 48, { bold: true, size: 9, color: theme.muted, maxWidth: 105 });
+            text(results.interim24h, resValueX, y - 48, { size: 10, maxWidth: resValueW });
+
+            text("2nd Interim Rep", resLabelX, y - 70, { bold: true, size: 9, color: theme.muted, maxWidth: 105 });
+            text(results.interim48h, resValueX, y - 70, { size: 10, maxWidth: resValueW });
+        } else {
+            text("Urine Culture", testColX, y - 48, { bold: true, size: 11, maxWidth: testColW });
+            text(test.method || "Conventional Culture", testColX, y - 64, { size: 9, color: theme.muted, maxWidth: testColW });
+
+            text("Incubation", resLabelX, y - 48, { bold: true, size: 9, color: theme.muted, maxWidth: 105 });
+            text(test.incubation, resValueX, y - 48, { size: 10, maxWidth: resValueW });
+
+            text("Final report", resLabelX, y - 70, { bold: true, size: 9, color: theme.muted, maxWidth: 105 });
+            text(results.final, resValueX, y - 70, { size: 10, maxWidth: resValueW });
+        }
+
+        y -= 122;
+
+        const blocks = [];
+        if (template.id === "blood_culture_aerobic") {
+            blocks.push({ title: "Test Principle", body: notes.method });
+            blocks.push({ title: "Collection and incubation", body: notes.collection });
+            blocks.push({ title: "Note", body: notes.footer });
+        } else {
+            blocks.push({ title: "Comments", body: notes.comments });
+        }
+
+        for (const b of blocks) {
+            y = ensureSpace(y, 110);
+            text(b.title, margin, y, { bold: true, size: 11 });
+            y -= 14;
+
+            const lines = wrapLines(b.body, 95);
+            const slice = lines.slice(0, 18);
+            for (const line of slice) {
+                y = ensureSpace(y, 16);
+                text(line, margin, y, { size: 10, color: theme.ink });
+                y -= 12;
+            }
+            y -= 10;
+        }
+
+        footer(sig);
+        return await pdfDoc.save();
+    }
+
+    // PCR REPORTS
+
+    // bigger box, meta rows moved up, values wrap inside the box
+    const patientBoxH = 170;
+
+    y = ensureSpace(y, patientBoxH + 60);
+    softBox(margin, y - patientBoxH, width - margin * 2, patientBoxH);
+
+    text("Patient Details", margin + 14, y - 22, { bold: true, size: 11 });
+
+    const leftX = margin + 14;
+    const midX = margin + 300;
+
+    text("Name", leftX, y - 44, { bold: true, size: 9, color: theme.muted });
+    text(patient.name, leftX, y - 58, { size: 11, maxWidth: 260 });
+
+    text("ID", midX, y - 44, { bold: true, size: 9, color: theme.muted });
+    text(patient.patientId, midX, y - 58, { size: 11, maxWidth: 220 });
+
+    text("Age", leftX, y - 82, { bold: true, size: 9, color: theme.muted });
+    text(patient.age, leftX, y - 96, { size: 11 });
+
+    text("Gender", midX, y - 82, { bold: true, size: 9, color: theme.muted });
+    text(patient.gender, midX, y - 96, { size: 11 });
+
+    // meta rows: keep everything inside patientBoxH
+    const row1Y = y - 112; // Collection + Reporting
+    const row2Y = y - 142; // Referred + Department
+
+    text("Collection date", leftX, row1Y, { bold: true, size: 9, color: theme.muted });
+    text(collectionDMY, leftX, row1Y - 14, { size: 11 });
+
+    text("Reporting date", midX, row1Y, { bold: true, size: 9, color: theme.muted });
+    text(reportingDMY, midX, row1Y - 14, { size: 11 });
+
+    text("Referred by", leftX, row2Y, { bold: true, size: 9, color: theme.muted });
+    drawWrappedValue(leftX, row2Y - 14, meta.referringDoctor, 28, 2, 10);
+
+    text("Department", midX, row2Y, { bold: true, size: 9, color: theme.muted });
+    drawWrappedValue(midX, row2Y - 14, test.department, 26, 2, 10);
+
+    y -= patientBoxH + 24;
+
+    y = ensureSpace(y, 150);
+    text("Result Summary", margin, y, { bold: true, size: 12 });
+    y -= 14;
+
+    box(margin, y - 74, width - margin * 2, 74);
+    page.drawRectangle({ x: margin, y: y - 26, width: width - margin * 2, height: 26, color: theme.soft });
+
+    const tableX = margin;
+    const tableW = width - margin * 2;
+
+    const startX = tableX + 12;
+    const gap = 10;
+
+    const testW = 170;
+    const specimenW = 80;
+    const controlW = 60;
+    const sampleW = 45;
+
+    const colTestX = startX;
+    const colSpecimenX = colTestX + testW + gap;
+    const colControlX = colSpecimenX + specimenW + gap;
+    const colSampleX = colControlX + controlW + gap;
+    const colResultRight = tableX + tableW - 12;
+
+    text("Test", colTestX, y - 18, { bold: true, size: 10, color: theme.muted, maxWidth: testW });
+    text("Specimen", colSpecimenX, y - 18, { bold: true, size: 10, color: theme.muted, maxWidth: specimenW });
+    text("Control Ct", colControlX, y - 18, { bold: true, size: 9, color: theme.muted, maxWidth: controlW });
+    text("Sample Ct", colSampleX, y - 18, { bold: true, size: 9, color: theme.muted, maxWidth: sampleW });
+    textRight("Result", colResultRight, y - 18, { bold: true, size: 10, color: theme.muted });
+
+    const sampleCtValue = safeText(results.sampleCt) || "-";
+
+    if (template.id === "hcv_rna_vl") {
+        text("Hepatitis C RNA Viral load", colTestX, y - 50, { size: 9, maxWidth: testW });
+        text(test.specimen, colSpecimenX, y - 50, { size: 9, maxWidth: specimenW });
+        text(results.controlCt, colControlX, y - 50, { size: 9, maxWidth: controlW });
+        text(sampleCtValue, colSampleX, y - 50, { size: 9, maxWidth: sampleW });
+        textRight(results.result, colResultRight, y - 50, { size: 9, bold: true });
+    } else {
+        text("MTB Plus Complex", colTestX, y - 50, { size: 9, maxWidth: testW });
+        text(test.specimen, colSpecimenX, y - 50, { size: 9, maxWidth: specimenW });
+        text(results.controlCt, colControlX, y - 50, { size: 9, maxWidth: controlW });
+        text(sampleCtValue, colSampleX, y - 50, { size: 9, maxWidth: sampleW });
+        textRight(results.result, colResultRight, y - 50, { size: 9, bold: true });
+    }
+
+    y -= 96;
+
+    y = ensureSpace(y, 260);
+
+    const chartW = width - margin * 2;
+    const chartH = 210;
+
+    text("Amplification curve", margin, y, { bold: true, size: 11 });
+    y -= 10;
+
+    drawPcrAmplificationChart(page, margin, y - chartH, chartW, chartH, {
+        controlCt: results.controlCt,
+        sampleCt: results.sampleCt
+    });
+
+    text("Control", margin + 14, y - chartH - 14, { size: 9, color: rgb(0.1, 0.35, 0.9) });
+    text("Sample", margin + 70, y - chartH - 14, { size: 9, color: rgb(0.85, 0.15, 0.15) });
+    text("Baseline", margin + 122, y - chartH - 14, { size: 9, color: rgb(0.2, 0.65, 0.35) });
+
+    y -= chartH + 40;
+
+    const infoBlocks = [];
+
+    if (template.id === "hcv_rna_vl") {
+        infoBlocks.push({
+            title: "Interpretation",
+            body: "Not Detected: HCV RNA not detected or below assay detection level. Detected: HCV RNA detected at indicated level in IU/mL."
+        });
+        infoBlocks.push({ title: "Linear range", body: notes.linearRange });
+        infoBlocks.push({ title: "Test Principle", body: notes.method });
+        infoBlocks.push({ title: "Note", body: notes.note });
+    } else {
+        infoBlocks.push({
+            title: "Ct value ranges",
+            body: "HIGH < 20. MEDIUM 20 to 25. LOW 25 to 30. VERY LOW > 30."
+        });
+        infoBlocks.push({ title: "Limit of detection", body: notes.lod });
+        infoBlocks.push({ title: "Test Principle", body: notes.method });
+    }
+
+    for (const b of infoBlocks) {
+        y = ensureSpace(y, 90);
+        text(b.title, margin, y, { bold: true, size: 11 });
+        y -= 14;
+
+        const lines = wrapLines(b.body, 95);
+        const slice = lines.slice(0, 14);
+
+        for (const line of slice) {
+            y = ensureSpace(y, 16);
+            text(line, margin, y, { size: 10, color: theme.ink });
+            y -= 12;
+        }
+        y -= 8;
+    }
+
+    footer(sig);
     return await pdfDoc.save();
 }
